@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ascii-wall</title>
+<style>
+  :root {
+    --bg: #0b0b0c;
+    --panel: #101012;
+    --panel-2: #161619;
+    --line: #26262b;
+    --line-soft: #1c1c21;
+    --text: #e7e7e9;
+    --muted: #8b8b93;
+    --dim: #5f5f68;
+    --accent: #5b9dff;
+    --warn: #e3b341;
+    --ok: #57d38c;
+    --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    overflow: hidden;
+  }
+
+  /* ---------- controls ---------- */
+  aside {
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    scrollbar-width: thin;
+  }
+  .brand {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand h1 {
+    font: 600 14px/1 var(--mono);
+    margin: 0; letter-spacing: -0.2px;
+  }
+  .brand span { color: var(--dim); font: 11px/1 var(--mono); }
+
+  section { border-bottom: 1px solid var(--line-soft); padding: 14px 16px 16px; }
+  section h2 {
+    font: 500 11px/1 var(--mono);
+    color: var(--muted);
+    margin: 0 0 12px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  section h2 .val { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .row { display: grid; grid-template-columns: 1fr 76px; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .row:last-child { margin-bottom: 0; }
+  .row label { color: var(--muted); font-size: 12px; }
+  .row.wide { grid-template-columns: 1fr; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  input[type="text"], input[type="number"], select {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 3px;
+    padding: 5px 7px;
+    font: 12px/1.4 var(--mono);
+    font-variant-numeric: tabular-nums;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 18px; background: transparent; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 2px; background: var(--line);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 11px; height: 11px; margin-top: -4.5px;
+    border-radius: 50%; background: var(--text); border: none;
+  }
+  input[type="range"]::-moz-range-track { height: 2px; background: var(--line); }
+  input[type="range"]::-moz-range-thumb {
+    width: 11px; height: 11px; border: none; border-radius: 50%; background: var(--text);
+  }
+  input[type="color"] {
+    width: 100%; height: 28px; padding: 2px;
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 3px; cursor: pointer;
+  }
+  input[type="checkbox"] { accent-color: var(--accent); }
+
+  .check { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; cursor: pointer; }
+
+  .drop {
+    border: 1px dashed var(--line);
+    border-radius: 4px;
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--dim);
+    cursor: pointer;
+    transition: border-color .12s, color .12s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); color: var(--text); }
+  .drop strong { color: var(--text); font-weight: 500; display: block; margin-bottom: 3px; }
+  .meta {
+    font: 11px/1.7 var(--mono);
+    color: var(--dim);
+    margin-top: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .meta b { color: var(--muted); font-weight: 400; }
+
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .seg button {
+    flex: 1; background: var(--panel-2); color: var(--muted);
+    border: none; padding: 5px 0; font: 11px/1 var(--mono); cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: #08111f; }
+
+  /* ---------- stage ---------- */
+  main { display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  .stage {
+    flex: 1; min-height: 0;
+    display: grid; place-items: center;
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stage.actual { place-items: start; overflow: auto; padding: 0; }
+  .frame {
+    position: relative;
+    max-width: 100%; max-height: 100%;
+    box-shadow: 0 0 0 1px var(--line);
+    line-height: 0;
+  }
+  .frame.actual { max-width: none; max-height: none; box-shadow: none; }
+  .frame img {
+    position: absolute; inset: 0;
+    max-width: 100%; max-height: 100%;
+    transition: opacity .18s ease;
+  }
+  .frame img:first-child { position: relative; }
+  .frame.actual img { max-width: none; max-height: none; }
+
+  .badge {
+    position: absolute; right: 12px; bottom: 10px;
+    font: 11px/1 var(--mono); color: var(--muted);
+    background: rgba(11, 11, 12, .86);
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: 5px 8px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .badge.bad { color: #f2777a; border-color: #f2777a; }
+  .empty {
+    color: var(--dim); font: 12px/1.8 var(--mono); text-align: center;
+  }
+  .empty b { color: var(--muted); }
+
+  .timeline {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 24px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .timeline input[type="range"] { flex: 1; }
+  .time {
+    font: 11px/1 var(--mono); color: var(--muted);
+    font-variant-numeric: tabular-nums; min-width: 96px; text-align: right;
+  }
+
+  .bar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .readout { font: 11px/1.5 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .readout b { color: var(--muted); font-weight: 400; }
+  .spacer { flex: 1; }
+
+  button.primary {
+    background: var(--text); color: #0b0b0c;
+    border: none; border-radius: 3px;
+    padding: 8px 16px;
+    font: 500 12px/1 var(--mono);
+    cursor: pointer;
+  }
+  button.primary:disabled { background: var(--line); color: var(--dim); cursor: default; }
+  button.ghost {
+    background: transparent; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 3px;
+    padding: 8px 14px; font: 12px/1 var(--mono); cursor: pointer;
+  }
+  button.ghost:hover { color: var(--text); border-color: var(--muted); }
+
+  .progress {
+    width: 180px; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden;
+  }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+
+  .note { font: 11px/1.6 var(--mono); margin-top: 8px; }
+  .note.warn { color: var(--warn); }
+  .note.ok { color: var(--ok); }
+  .note.err { color: #f2777a; }
+  .hidden { display: none !important; }
+
+  .swatches { display: none; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .swatches.on { display: grid; }
+  .swatch { border: 1px solid var(--line); border-radius: 3px; overflow: hidden; cursor: pointer; background: #000; }
+  .swatch:hover { border-color: var(--muted); }
+  .swatch.on { border-color: var(--accent); }
+  .swatch img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+  .swatch span { display: block; font: 10px/1 var(--mono); color: var(--dim); padding: 4px 0; text-align: center; }
+  .swatch.on span { color: var(--accent); }
+
+  @media (max-width: 900px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside { max-height: 46vh; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <h1>ascii-wall</h1>
+    <span>video → ascii</span>
+  </div>
+
+  <section>
+    <h2>source</h2>
+    <div class="drop" id="drop">
+      <strong>Drop a video or click</strong>
+      mp4 · webm · gif · mov · mkv · any video<br>png · jpg · webp · bmp · tiff · avif · any image
+    </div>
+    <input type="file" id="file" accept="video/*,image/*" class="hidden">
+    <div class="meta" id="srcMeta"></div>
+  </section>
+
+  <section>
+    <h2>grid <span class="val" id="gridOut">—</span></h2>
+    <div class="row">
+      <label for="cols">columns</label>
+      <input type="number" id="cols" min="8" max="4000" step="1" value="700">
+    </div>
+    <div class="row">
+      <label for="width">width px</label>
+      <input type="number" id="width" min="64" step="2" value="1920">
+    </div>
+    <div class="row">
+      <label for="height">height px</label>
+      <input type="number" id="height" min="64" step="2" placeholder="auto">
+    </div>
+    <div class="row">
+      <label for="lineHeight">line height</label>
+      <input type="number" id="lineHeight" min="0.5" max="3" step="0.05" value="1">
+    </div>
+    <div class="row wide">
+      <label class="check"><input type="checkbox" id="lockAspect" checked> lock output to source aspect</label>
+    </div>
+    <div class="row wide" style="margin-top:10px">
+      <div class="seg" id="fitSeg">
+        <button data-fit="contain" class="on">contain</button>
+        <button data-fit="cover">cover</button>
+        <button data-fit="stretch">stretch</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>characters <span class="val" id="rampLen">—</span></h2>
+    <div class="row wide">
+      <select id="rampName"></select>
+    </div>
+    <div class="row wide">
+      <input type="text" id="ramp" placeholder="custom ramp, dark → bright" spellcheck="false">
+    </div>
+    <div class="swatches" id="swatches"></div>
+    <div class="row">
+      <label for="threshold">threshold</label>
+      <input type="number" id="threshold" min="0" max="254" step="1" value="0">
+    </div>
+    <div class="row">
+      <label for="gamma">gamma</label>
+      <input type="number" id="gamma" min="0.3" max="3" step="0.05" value="1.3">
+    </div>
+    <div class="row wide">
+      <label class="check"><input type="checkbox" id="invert"> invert ramp</label>
+    </div>
+    <div class="note warn hidden" id="coverage"></div>
+  </section>
+
+  <section>
+    <h2>color</h2>
+    <div class="seg" id="colorSeg">
+      <button data-color="source" class="on">source</button>
+      <button data-color="solid">solid</button>
+    </div>
+    <div class="pair" style="margin-top:10px">
+      <div>
+        <label for="fg" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">text</label>
+        <input type="color" id="fg" value="#e8e8e8">
+      </div>
+      <div>
+        <label for="bg" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">background</label>
+        <input type="color" id="bg" value="#0a0a0a">
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label for="tint">tint → text</label>
+      <input type="number" id="tint" min="0" max="1" step="0.05" value="0">
+    </div>
+    <div class="row">
+      <label for="overlayDim">match video</label>
+      <input type="number" id="overlayDim" min="0" max="0.95" step="0.02" value="0.86">
+    </div>
+    <div class="note" style="color:var(--dim)">0 = ink only: the glyphs carry the image alone and it always reads darker than the video.</div>
+    <div class="row wide" style="margin-top:10px">
+      <label class="check"><input type="checkbox" id="paperOn"> real ascii on paper (no background image)</label>
+    </div>
+    <div class="row hidden" id="paperRow">
+      <label for="paperColor">paper</label>
+      <input type="color" id="paperColor" value="#f7f4ec">
+    </div>
+  </section>
+
+  <section>
+    <h2>font</h2>
+    <div class="row wide">
+      <select id="font"></select>
+    </div>
+  </section>
+
+  <section>
+    <h2>output</h2>
+    <div class="row wide">
+      <select id="format">
+        <option value="mp4">mp4 · h264 + audio</option>
+        <option value="webm">webm · vp9</option>
+        <option value="gif">gif · 256 colors</option>
+      </select>
+    </div>
+    <div class="pair">
+      <div>
+        <label for="fps" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">fps</label>
+        <input type="number" id="fps" min="1" max="60" step="1" placeholder="source">
+      </div>
+      <div>
+        <label for="crf" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">crf</label>
+        <input type="number" id="crf" min="0" max="51" step="1" value="20">
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label for="gifWidth">gif width</label>
+      <input type="number" id="gifWidth" min="120" step="10" value="800">
+    </div>
+  </section>
+</aside>
+
+<main>
+  <div class="stage" id="stage">
+    <div class="empty" id="empty">
+      <b>No source yet.</b><br>
+      Drop a video on the left to see the first frame.
+    </div>
+    <div class="frame hidden" id="frame">
+      <img id="layerA" alt="ascii preview">
+      <img id="layerB" alt="" style="opacity:0">
+    </div>
+    <div class="badge hidden" id="badge"></div>
+  </div>
+
+  <div class="timeline">
+    <div class="seg" id="zoomSeg" style="width:116px;flex:none">
+      <button data-zoom="fit" class="on">fit</button>
+      <button data-zoom="100">100%</button>
+    </div>
+    <input type="range" id="time" min="0" max="1000" step="1" value="0" disabled>
+    <div class="time" id="timeLabel">0.00s</div>
+  </div>
+
+  <div class="bar">
+    <div class="readout" id="readout"><b>—</b></div>
+    <div class="spacer"></div>
+    <div class="progress hidden" id="progress"><i></i></div>
+    <button class="ghost" id="stillBtn" disabled>export png</button>
+    <button class="primary" id="renderBtn" disabled>export video</button>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  source: null,
+  cols: 700,
+  width: 1920,
+  height: null,
+  lockAspect: true,
+  lineHeight: 1,
+  fit: "contain",
+  font: "",
+  rampName: "standard",
+  ramp: "",
+  invert: false,
+  threshold: 0,
+  gamma: 1.3,
+  color: "source",
+  fg: "#e8e8e8",
+  bg: "#0a0a0a",
+  tint: 0,
+  overlayDim: 1, 
+  paper: "",
+  format: "mp4",
+  fps: null,
+  crf: 20,
+  gifWidth: 800,
+  time: 0,
+  zoom: "fit",
+};
+
+let fonts = [];
+let advanceRatio = 0.6;
+let previewController = null;
+let previewTimer = null;
+let pollTimer = null;
+
+/* ---------- derived layout, mirrors src/layout.ts ---------- */
+function outHeight() {
+  const raw = state.height
+    ? state.height
+    : Math.round((state.width * (state.source ? state.source.height : 1080)) / (state.source ? state.source.width : 1920));
+  return raw % 2 === 0 ? raw : raw + 1;
+}
+function layoutInfo() {
+  const width = state.width % 2 === 0 ? state.width : state.width + 1;
+  const height = outHeight();
+  const charWidth = width / state.cols;
+  const fontSize = charWidth / advanceRatio;
+  const rows = Math.max(1, Math.round(height / (fontSize * (state.lineHeight || 1))));
+  return { width, height, cols: state.cols, rows, fontSize, lineHeightPx: height / rows };
+}
+
+function params(extra = {}) {
+  const p = new URLSearchParams();
+  p.set("id", state.source ? state.source.id : "");
+  p.set("cols", String(state.cols));
+  p.set("width", String(state.width));
+  if (state.height) p.set("height", String(state.height));
+  p.set("lineHeight", String(state.lineHeight));
+  p.set("fit", state.fit);
+  p.set("font", state.font);
+  if (state.ramp) p.set("ramp", state.ramp); else p.set("rampName", state.rampName);
+  p.set("threshold", String(state.threshold));
+  p.set("gamma", String(state.gamma));
+  if (state.invert) p.set("invert", "1");
+  p.set("color", state.color);
+  p.set("fg", state.fg);
+  p.set("bg", state.bg);
+  p.set("tint", String(state.tint));
+  p.set("overlayDim", String(state.overlayDim));
+  if (state.paper) p.set("paper", state.paper);
+  if (state.fps) p.set("fps", String(state.fps));
+  for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
+  return p;
+}
+
+/* ---------- preview ---------- */
+function schedulePreview(delay = 110) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(loadPreview, delay);
+}
+
+async function loadPreview() {
+  if (!state.source) return;
+  if (previewController) previewController.abort();
+  const controller = new AbortController();
+  previewController = controller;
+
+  try {
+    const url = "/api/preview?" + params({ t: state.time.toFixed(3) });
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    await swap(objectUrl);
+  } catch (error) {
+    if (error.name !== "AbortError") status(error.message, "err");
+  }
+}
+
+function swap(objectUrl) {
+  const a = $("layerA"), b = $("layerB");
+  const frontIsA = a.style.opacity !== "0";
+  const front = frontIsA ? a : b;
+  const back = frontIsA ? b : a;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      lastSize = { width: img.naturalWidth, height: img.naturalHeight };
+      back.src = objectUrl;
+      back.style.opacity = "1";
+      front.style.opacity = "0";
+      if (front.src.startsWith("blob:")) URL.revokeObjectURL(front.src);
+      updateBadge();
+      resolve();
+    };
+    img.onerror = () => { URL.revokeObjectURL(objectUrl); resolve(); };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * The badge reports the dimensions of the PNG the server actually produced, not
+ * the number we asked for. If they ever disagree, it turns red: that is the only
+ * honest way to answer "did my resolution take effect".
+ */
+let lastSize = null;
+
+function updateBadge() {
+  const badge = $("badge");
+  if (!state.source || !lastSize) {
+    badge.classList.add("hidden");
+    return;
+  }
+  const want = layoutInfo();
+  const matches = lastSize.width === want.width && lastSize.height === want.height;
+  badge.classList.remove("hidden");
+  badge.classList.toggle("bad", !matches);
+  badge.textContent = matches
+    ? `${lastSize.width}×${lastSize.height}`
+    : `${lastSize.width}×${lastSize.height}  (asked ${want.width}×${want.height})`;
+}
+
+function applyZoom() {
+  const actual = state.zoom === "100";
+  $("stage").classList.toggle("actual", actual);
+  $("frame").classList.toggle("actual", actual);
+  [...$("zoomSeg").children].forEach((b) => b.classList.toggle("on", b.dataset.zoom === state.zoom));
+}
+
+/* ---------- upload ---------- */
+async function upload(file) {
+  status(`reading ${file.name}…`);
+  $("empty").classList.remove("hidden");
+  $("empty").innerHTML = "<b>Decoding…</b>";
+  $("frame").classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "x-filename": file.name, "content-type": "application/octet-stream" },
+      body: file,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "upload failed");
+
+    state.source = data;
+    const isStill = Boolean(data.still);
+    // mid-clip is far more representative than the first frame, which is
+    // usually a fade-in on wallpaper loops
+    state.time = isStill ? 0 : Math.max(0, Math.min(data.duration * 0.5, data.duration - 0.1));
+    $("empty").classList.add("hidden");
+    $("frame").classList.remove("hidden");
+    $("srcMeta").innerHTML =
+      `<b>${data.name}</b><br>` +
+      `${data.width}×${data.height} · ` +
+      (isStill ? "image · 1 frame" : `${data.duration.toFixed(2)}s · ${data.fps.toFixed(2)}fps`) +
+      `<br>${data.codec}${data.hasAudio ? " · audio" : ""}`;
+
+    $("time").disabled = isStill;
+    $("time").max = String(Math.max(1, Math.round(data.duration * 1000)));
+    $("time").value = String(Math.round(state.time * 1000));
+    // a still has nothing to animate: exporting a one frame video helps nobody
+    $("renderBtn").disabled = isStill;
+    $("renderBtn").title = isStill ? "this source is a single image" : "";
+    $("stillBtn").disabled = false;
+    syncAll();
+    status("");
+    schedulePreview(0);
+  } catch (error) {
+    $("empty").innerHTML = `<b>Could not read that file.</b><br><span style="color:#f2777a">${error.message}</span>`;
+    status(error.message, "err");
+  }
+}
+
+/* ---------- status line ---------- */
+function status(text, kind = "") {
+  const el = $("readout");
+  if (!text) { updateReadout(); return; }
+  el.className = "readout " + kind;
+  el.style.color = kind === "err" ? "#f2777a" : kind === "warn" ? "var(--warn)" : "";
+  el.textContent = text;
+}
+
+function updateReadout() {
+  const l = layoutInfo();
+  const el = $("readout");
+  el.style.color = "";
+  el.innerHTML =
+    `<b>${l.width}×${l.height}</b> px · <b>${l.cols}×${l.rows}</b> chars` +
+    ` · glyph <b>${l.fontSize.toFixed(2)}</b>px` +
+    (state.source ? ` · ${Math.floor(state.source.duration * (state.fps || state.source.fps))} frames` : "");
+  $("gridOut").textContent = `${l.cols}×${l.rows}`;
+}
+
+/* ---------- wiring ---------- */
+function syncAll() {
+  applyLock();
+  updateReadout();
+  updateBadge();
+  $("rampLen").textContent = (state.ramp || RAMPFALLBACK[state.rampName] || "").length + " chars";
+  schedulePreview();
+  scheduleCoverage();
+  scheduleSwatches();
+}
+
+/** Keeps the height field honest: derived (read-only) or manual. */
+function applyLock() {
+  const field = $("height");
+  field.readOnly = state.lockAspect;
+  $("lockAspect").checked = state.lockAspect;
+  if (state.lockAspect) {
+    state.height = null;
+    field.value = String(outHeight());
+    field.title = "derived from the source aspect";
+  } else {
+    field.title = "leave empty to derive from the source aspect";
+    if (field.value === "" ) state.height = null;
+  }
+}
+
+let coverageTimer = null;
+function scheduleCoverage() {
+  clearTimeout(coverageTimer);
+  if (!state.source) return;
+  coverageTimer = setTimeout(async () => {
+    try {
+      const res = await fetch("/api/coverage?" + params());
+      const data = await res.json();
+      const el = $("coverage");
+      const parts = [];
+      if (data.missing && data.missing.length)
+        parts.push(`${data.missing.length} glyph(s) missing from ${data.font}, drawn as boxes: ${data.missing.slice(0, 10).join(" ")}`);
+      if (data.drifting && data.drifting.length)
+        parts.push(`${data.drifting.length} glyph(s) not monospaced, columns will drift: ${data.drifting.slice(0, 10).join(" ")}`);
+      if (parts.length) {
+        el.classList.remove("hidden");
+        el.textContent = parts.join(" · ");
+      } else {
+        el.classList.add("hidden");
+      }
+    } catch { /* preview matters more */ }
+  }, 250);
+}
+
+/* ---------- ramp swatches: same frame, every ramp, side by side ---------- */
+let swatchTimer = null;
+let swatchGen = 0;
+
+function scheduleSwatches(delay = 420) {
+  clearTimeout(swatchTimer);
+  swatchTimer = setTimeout(renderSwatches, delay);
+}
+
+function highlightSwatch() {
+  const box = $("swatches");
+  [...box.children].forEach((el) => {
+    const active = !state.ramp && el.dataset.ramp === state.rampName;
+    el.classList.toggle("on", active);
+  });
+}
+
+async function renderSwatches() {
+  if (!state.source) return;
+  const gen = ++swatchGen;
+  const names = Object.keys(RAMPFALLBACK);
+  const box = $("swatches");
+
+  if (box.children.length !== names.length) {
+    box.innerHTML = names
+      .map((n) => `<div class="swatch" data-ramp="${n}"><img alt=""><span>${n}</span></div>`)
+      .join("");
+    box.addEventListener("click", (e) => {
+      const el = e.target.closest(".swatch");
+      if (!el) return;
+      state.rampName = el.dataset.ramp;
+      state.ramp = "";
+      $("ramp").value = "";
+      $("rampName").value = state.rampName;
+      highlightSwatch();
+      updateReadout();
+      $("rampLen").textContent = (RAMPFALLBACK[state.rampName] || "").length + " chars";
+      schedulePreview(0);
+    });
+  }
+  box.classList.add("on");
+  highlightSwatch();
+
+  // same character density as the real render, just fewer columns
+  const width = 420;
+  const cols = Math.max(8, Math.round((state.cols * width) / state.width));
+
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < names.length) {
+      const index = cursor++;
+      if (gen !== swatchGen) return;
+      const name = names[index];
+      const p = params();
+      p.delete("ramp");
+      p.delete("height");
+      p.set("rampName", name);
+      p.set("width", String(width));
+      p.set("cols", String(cols));
+      p.set("t", state.time.toFixed(3));
+      const img = box.children[index].querySelector("img");
+      img.src = "/api/preview?" + p;
+      try {
+        await img.decode();
+      } catch {
+        /* a failed swatch just stays black */
+      }
+    }
+  };
+
+  await Promise.all([worker(), worker(), worker()]);
+}
+
+function num(id, fallback) {
+  const v = Number($(id).value);
+  return Number.isFinite(v) && $(id).value !== "" ? v : fallback;
+}
+
+function bind(id, key, transform = (v) => v) {
+  const el = $(id);
+  el.addEventListener("input", () => {
+    state[key] = transform(el.type === "number" ? num(id, state[key]) : el.type === "checkbox" ? el.checked : el.value);
+    syncAll();
+  });
+}
+
+$("drop").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => { if (e.target.files[0]) upload(e.target.files[0]); });
+["dragenter", "dragover"].forEach((ev) =>
+  $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) =>
+  $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", (e) => {
+  const file = e.dataTransfer.files[0];
+  if (file) upload(file);
+});
+
+bind("cols", "cols");
+bind("lineHeight", "lineHeight");
+bind("threshold", "threshold");
+bind("gamma", "gamma");
+bind("tint", "tint");
+bind("overlayDim", "overlayDim");
+$("paperOn").addEventListener("change", (e) => {
+  const on = e.target.checked;
+  state.paper = on ? $("paperColor").value : "";
+  $("paperRow").classList.toggle("hidden", !on);
+  syncAll();
+});
+$("paperColor").addEventListener("input", (e) => {
+  if (!state.paper) return;
+  state.paper = e.target.value;
+  syncAll();
+});
+bind("ramp", "ramp");
+bind("fg", "fg");
+bind("bg", "bg");
+bind("crf", "crf");
+bind("gifWidth", "gifWidth");
+
+// density is the thing worth keeping constant: changing the output size should
+// not change how big a character looks, so columns follow the width
+$("width").addEventListener("input", () => {
+  const next = num("width", state.width);
+  const cell = state.width / state.cols;
+  state.width = next;
+  state.cols = Math.max(8, Math.round(next / cell));
+  $("cols").value = state.cols;
+  syncAll();
+});
+
+$("height").addEventListener("input", () => {
+  const raw = $("height").value.trim();
+  state.height = raw === "" ? null : num("height", null);
+  syncAll();
+});
+$("lockAspect").addEventListener("change", (e) => {
+  state.lockAspect = e.target.checked;
+  if (state.lockAspect) state.height = null;
+  else if ($("height").value.trim() !== "") state.height = num("height", null);
+  syncAll();
+});
+$("invert").addEventListener("change", (e) => { state.invert = e.target.checked; syncAll(); });
+$("fps").addEventListener("input", () => {
+  const raw = $("fps").value.trim();
+  state.fps = raw === "" ? null : num("fps", null);
+  syncAll();
+});
+$("format").addEventListener("change", (e) => { state.format = e.target.value; syncAll(); });
+$("rampName").addEventListener("change", (e) => {
+  state.rampName = e.target.value;
+  state.ramp = "";
+  $("ramp").value = "";
+  highlightSwatch();
+  syncAll();
+});
+$("font").addEventListener("change", (e) => {
+  state.font = e.target.value;
+  const font = fonts.find((f) => f.family === e.target.value);
+  if (font) advanceRatio = font.advanceRatio;
+  syncAll();
+});
+$("colorSeg").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-color]");
+  if (!btn) return;
+  state.color = btn.dataset.color;
+  [...$("colorSeg").children].forEach((b) => b.classList.toggle("on", b === btn));
+  syncAll();
+});
+$("fitSeg").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-fit]");
+  if (!btn) return;
+  state.fit = btn.dataset.fit;
+  [...$("fitSeg").children].forEach((b) => b.classList.toggle("on", b === btn));
+  syncAll();
+});
+$("zoomSeg").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-zoom]");
+  if (!btn) return;
+  state.zoom = btn.dataset.zoom;
+  applyZoom();
+});
+
+$("time").addEventListener("input", (e) => {
+  state.time = Number(e.target.value) / 1000;
+  $("timeLabel").textContent = state.time.toFixed(2) + "s";
+  schedulePreview(70);
+  scheduleSwatches(520);
+});
+
+$("stillBtn").addEventListener("click", async () => {
+  const l = layoutInfo();
+  const res = await fetch("/api/preview?" + params({ t: state.time.toFixed(3) }));
+  if (!res.ok) return status("still failed", "err");
+  const blob = await res.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (state.source.name.replace(/\.[^.]+$/, "") || "ascii") +
+    `-${l.width}x${l.height}-${l.cols}c.png`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+/* ---------- render ---------- */
+$("renderBtn").addEventListener("click", async () => {
+  if (!state.source) return;
+  const btn = $("renderBtn");
+  btn.disabled = true;
+  btn.textContent = "rendering…";
+  $("progress").classList.remove("hidden");
+  $("progress").firstElementChild.style.width = "0%";
+
+  try {
+    const res = await fetch("/api/render?" + params({ format: state.format }), { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "could not start");
+
+    pollTimer = setInterval(async () => {
+      const r = await fetch(`/api/job/${data.jobId}`);
+      const job = await r.json();
+      const pct = job.total ? Math.min(100, (job.done / job.total) * 100) : 0;
+      $("progress").firstElementChild.style.width = pct + "%";
+      status(`${job.stage} ${job.done}/${job.total}`);
+
+      if (job.status === "done") {
+        clearInterval(pollTimer);
+        $("progress").classList.add("hidden");
+        btn.disabled = false;
+        btn.textContent = "export video";
+        status(`done · ${job.done} frames`, "ok");
+        const link = document.createElement("a");
+        link.href = `/api/job/${data.jobId}/download`;
+        link.download = job.name || "ascii.mp4";
+        link.click();
+      } else if (job.status === "error") {
+        clearInterval(pollTimer);
+        $("progress").classList.add("hidden");
+        btn.disabled = false;
+        btn.textContent = "export video";
+        status(job.error || "render failed", "err");
+      }
+    }, 250);
+  } catch (error) {
+    $("progress").classList.add("hidden");
+    btn.disabled = false;
+    btn.textContent = "export video";
+    status(error.message, "err");
+  }
+});
+
+/* ---------- boot ---------- */
+let RAMPFALLBACK = {};
+
+function syncInputs() {
+  $("cols").value = state.cols;
+  $("width").value = state.width;
+  $("lineHeight").value = state.lineHeight;
+  $("threshold").value = state.threshold;
+  $("gamma").value = state.gamma;
+  $("tint").value = state.tint;
+  $("overlayDim").value = state.overlayDim;
+  $("paperOn").checked = Boolean(state.paper);
+  if (state.paper) $("paperColor").value = state.paper;
+  $("paperRow").classList.toggle("hidden", !state.paper);
+  $("fg").value = state.fg;
+  $("bg").value = state.bg;
+  $("crf").value = state.crf;
+  $("gifWidth").value = state.gifWidth;
+  $("invert").checked = state.invert;
+  $("fps").value = state.fps ?? "";
+  $("ramp").value = state.ramp;
+  $("format").value = state.format;
+  if ($("rampName").options.length) $("rampName").value = state.rampName;
+  if ($("font").options.length) $("font").value = state.font;
+  applyLock();
+  applyZoom();
+  [...$("colorSeg").children].forEach((b) => b.classList.toggle("on", b.dataset.color === state.color));
+  [...$("fitSeg").children].forEach((b) => b.classList.toggle("on", b.dataset.fit === state.fit));
+}
+
+fetch("/api/fonts").then((r) => r.json()).then((data) => {
+  fonts = data.fonts;
+  RAMPFALLBACK = data.ramps;
+
+  const fontSelect = $("font");
+  fontSelect.innerHTML = fonts.map((f) => `<option value="${f.family}">${f.family}</option>`).join("");
+
+  const rampSelect = $("rampName");
+  rampSelect.innerHTML = Object.keys(data.ramps)
+    .map((name) => `<option value="${name}">${name} · ${data.ramps[name].length} chars</option>`)
+    .join("");
+
+  // engine defaults are the source of truth, so the UI cannot drift from the CLI
+  const d = data.defaults;
+  Object.assign(state, {
+    cols: d.cols,
+    width: d.width,
+    height: null,
+    lineHeight: d.lineHeight,
+    threshold: d.threshold,
+    gamma: d.gamma,
+    tint: d.tint,
+    overlayDim: d.overlayDim,
+    paper: d.paper,
+    fg: d.fg,
+    bg: d.bg,
+    crf: d.crf,
+    color: d.colorMode,
+    fit: d.fit,
+    font: fonts[0].family,
+    rampName: Object.keys(data.ramps)[0],
+  });
+  advanceRatio = fonts[0].advanceRatio;
+
+  const saved = localStorage.getItem("ascii-wall/v2");
+  if (saved) {
+    try {
+      Object.assign(state, JSON.parse(saved));
+      state.source = null;
+      state.height = state.height || null;
+    } catch {
+      /* ignore corrupt state */
+    }
+  }
+
+  syncInputs();
+  updateReadout();
+  $("rampLen").textContent = (state.ramp || RAMPFALLBACK[state.rampName] || "").length + " chars";
+
+  document.addEventListener("input", () => {
+    const { source, ...persisted } = state;
+    localStorage.setItem("ascii-wall/v2", JSON.stringify(persisted));
+  });
+});
+</script>
+</body>
+</html>

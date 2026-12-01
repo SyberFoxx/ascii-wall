@@ -1,0 +1,27 @@
+{
+  "name": "ascii-wall",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Turn any video or image into an ASCII video or wallpaper at an exact pixel size, with per-character colour",
+  "scripts": {
+    "ui": "node src/server.ts",
+    "cli": "node src/cli.ts",
+    "test": "node test/check.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.80"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "keywords": [
+    "ascii",
+    "ascii-art",
+    "wallpaper",
+    "ffmpeg",
+    "video",
+    "halftone",
+    "cli"
+  ],
+  "license": "MIT"
+}
