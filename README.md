@@ -1,199 +1,193 @@
 # ascii-wall
 
-Turn any video into an ASCII video or an ASCII wallpaper, at an exact pixel size,
-with one color per character.
+Turn any video or image into an **ASCII video or wallpaper at an exact pixel size**, with one colour per character.
+
+![ascii-wall converting a generated sunset scene](docs/demo.gif)
+
+Most ASCII converters show you a preview and leave you guessing what the file will
+be. This one solves the layout backwards from the size you asked for, so
+`--width 3840 --height 2160` gives you a 3840×2160 file — not something close that
+you rescale afterwards and blur.
 
 ```
 npm install
-node src/server.ts          # http://127.0.0.1:7777
+node src/server.ts        # http://127.0.0.1:7777
 ```
 
-**[MANUAL.md](MANUAL.md)** has the workflow, the recipes and the measurements
-behind every default. This file is the overview.
+Headless:
 
-Or headless:
-
-```
-node src/cli.ts -i clip.mp4 -o ascii.mp4 --cols 220 --width 3840
-node src/cli.ts -i clip.mp4 -o wallpaper.png --cols 260 --width 3840 --time 4.2
+```bash
+node src/cli.ts -i clip.mp4  -o out.mp4   --cols 700  --width 1920
+node src/cli.ts -i still.png -o wall.png  --cols 1400 --width 3840 --height 2160
 ```
 
-## Why this exists
+`ffmpeg` on `PATH` and Node 23.6+ is the whole requirement. No cairo, no build step.
 
-[ascii-studio](https://github.com/vansh-nagar/ascii-studio) is a good browser toy
-but it cannot do what a wallpaper needs: no CLI, output resolution fixed by the
-measured canvas, one flat text color, WebM-only export, and 108 MB of
-pre-baked frames committed to the repository.
+## Why it looks different
 
-This is the same idea, rebuilt around the three things that actually matter:
+![source on the left, ASCII on the right](docs/compare.png)
 
-**1. Exact pixel size.** You give the target width and column count, and the
-font size is solved backwards from them:
+*Left: the source. Right: the ASCII render at 580 columns. Same pixels, same colours — zoom in and the characters appear.*
 
-```
-charWidth = width / cols
-fontSize  = charWidth / advanceRatio     (0.6 for most monospace faces)
-rows      = round(height / (fontSize * lineHeight))
-lineHeightPx = height / rows             <- absorbs the remainder
-```
+Three decisions do the work:
 
-So `--width 3840 --height 2160` produces a 3840x2160 file, not "something around
-that". No letterboxing, no scaling afterwards.
-
-**2. One color per character.** The text is drawn once as a white alpha mask,
-then punched out of the upscaled source frame with `destination-in`. Every glyph
-inherits the color of the pixels behind it, and the cost is one `fillText` per
-row instead of one per cell.
-
-**3. One command, no browser.** ffmpeg decodes straight down to the character
-grid (`scale=...:flags=area`, so thin lines survive), the frame is rendered, and
-the raw RGBA goes into the encoder through a pipe. Nothing touches disk in
-between.
-
-## Images too
-
-Anything ffmpeg can decode is a valid source, still or moving:
+**Exact size, solved backwards.** You give a width and a column count; the font
+size is derived from them, and the row count absorbs the remainder:
 
 ```
-png · jpg · jpeg · webp · bmp · tiff · avif · gif · svg
-mp4 · webm · mkv · mov · avi · gif (animated) · webp (animated)
+charWidth    = width / cols
+fontSize     = charWidth / advanceRatio      # 0.6 for most monospace faces
+rows         = round(height / (fontSize * lineHeight))
+lineHeightPx = height / rows                 # <- absorbs the rounding
 ```
 
-A still is a source with one frame: the preview and `export png` work normally,
-the timeline is disabled and `export video` is refused with a message rather than
-producing a one-frame clip. An animated gif or webp is not a still — it has a
-duration, so it goes through the whole video path.
+so `cols * charWidth === width` and `rows * lineHeightPx === height` to floating
+point precision.
 
-One gotcha worth knowing: seeking to exactly `0.000` makes ffmpeg's image2
-demuxer drop the frame for some formats (jpeg), so the seek is skipped when there
-is no time to skip.
+**One colour per character.** The text is drawn once as a white alpha mask, then
+punched out of the frame behind it with `destination-in`. Every glyph inherits the
+colour of the pixels it covers, and it costs one `fillText` per row instead of one
+per cell.
 
-## The UI
+**Sampling in pixel space.** A cell is about `0.6em` wide and one line tall, so
+`cols x rows` is *not* proportional to the frame. Asking ffmpeg to fit an image into
+`cols x rows` letterboxes against the wrong aspect and squashes it. Everything is
+sampled at the output size and the character grid is derived by averaging each cell
+rectangle.
 
-The page is a thin client over the same engine. Every preview is a real render,
-fetched as a PNG, so what you see is what the export contains — no second
-implementation to drift out of sync.
+## Three output modes
 
-- columns, width, height, line height, fit, with the resulting grid shown live
-- **a live swatch grid**: the current frame rendered with every character ramp,
-  side by side, so you pick by eye instead of by name
-- invert, threshold, gamma, source or solid color, tint, background
-- any detected monospace font
-- scrub the timeline, then export mp4 / webm / gif
+![overlay, ink, paper](docs/modes.png)
 
-### Why the same frame looks bright in one ramp and murky in another
+*Overlay, ink, paper — the same frame, the same source.*
 
-A cell's brightness is capped by how much of it the glyph actually covers:
+| mode | flag | what carries the image | brightness vs source |
+| --- | --- | --- | --- |
+| **overlay** | default | the frame, behind the glyphs | ~100% |
+| **ink** | `--ink` | the glyphs alone, on black | ~34% |
+| **paper** | `--paper "#f7f4ec"` | the glyphs alone, on a light page | ~160% |
 
-```
-brightest cell = 255 * coverage + bg * (1 - coverage)
-```
+**Overlay** is what most people want from a wallpaper: it reads as the video, and
+the characters show up when you look closely. It is not "really" ASCII — the image
+is in the background.
 
-Measured on JetBrains Mono at 1080p:
+**Ink** is really ASCII: every pixel comes from a glyph. It is also darker, and no
+setting fixes that.
 
-| ramp | max coverage | brightest cell |
+**Paper** is really ASCII and keeps the full tonal range, because the paper supplies
+white and the glyphs supply ink. The page comes out light.
+
+## The number that explains everything
+
+A glyph covers only part of its cell. Measured on JetBrains Mono with
+`node test/coverage.ts`:
+
+| ramp | max coverage | brightest cell on black | darkest cell on paper |
+| --- | --- | --- | --- |
+| `classic` (` .'\`^,:;Il!i…`) | 21% | 61/255 | 201/255 |
+| `standard` (68 glyphs) | 36% | 99/255 | 163/255 |
+| `blocks` (` ░▒▓█`) | 100% | 255/255 | 0/255 |
+
+That is the whole story. **A punctuation ramp cannot render a white pixel on black,
+and cannot render a black pixel on paper.** It is the shape of the letter, not a
+setting. Only a ramp that reaches full coverage — blocks — can span the full range.
+
+So if you want characters that are unmistakably characters *and* the image's
+brightness, pick your poison: `blocks`, or a mode above.
+
+## Density: keep the cell size constant
+
+`cols ≈ width / 2.75`. Below ~3px per cell the texture stops reading as a lattice
+and behaves like fine grain; above ~8px every cell is a visible tile and the frame
+reads as a mosaic. The bad middle is 200–400 columns at 1080p.
+
+| width | columns | cell |
 | --- | --- | --- |
-| `classic` | 21% | 61 / 255 |
-| `terminal` | 35% | 96 / 255 |
-| `standard` (68 glyphs) | 36% | 99 / 255 |
-| `blocks` / `matrix` | 100% | 255 / 255 |
+| 1920 | 700 | 2.7px |
+| 2560 | 933 | 2.7px |
+| 3840 | 1400 | 2.7px |
 
-That is the whole story. A punctuation ramp physically cannot render a white
-pixel, so a photographic source always comes out dark, and no gamma setting
-changes it — gamma picks a different glyph, it does not add ink.
+The UI rescales columns when you change the output width, so density survives a
+resolution change.
 
-### Sampling happens in pixel space, not cell space
+## CLI
 
-A character cell is not square: it is about `0.6em` wide and one line tall. So
-`cols x rows` is *not* proportional to the frame, and asking ffmpeg to fit a
-frame into `cols x rows` makes it letterbox against the wrong aspect and squashes
-the picture. Everything is therefore sampled at the output size and the grid is
-derived by averaging each cell rectangle (`gridAverage`), which keeps the
-characters aligned with the picture behind them.
-
-`test/fidelity.ts` checks this numerically — the per-cell mean of the render
-against the per-cell mean of the source:
-
-```
-ink only           source 143,133,137  render 118,116,115  mean error 21.9/255
-match video 0.90   source 143,133,137  render 150,139,143  mean error  6.3/255
+```bash
+node src/cli.ts -i in.mp4 -o out.mp4 --cols 700 --width 1920
+node src/cli.ts -i in.mp4 -o wall.png --cols 1400 --width 3840 --time 8
+node src/cli.ts --fonts
+node src/cli.ts --help
 ```
 
-### `--overlay` / "match video"
-
-To make the output read as the video rather than as ASCII art, the sampled frame
-is painted as the cell background at `overlayDim` and the glyphs on top at
-`overlayBoost`, boosted per cell so the scaling never clips one channel on its
-own (that is what drags colours toward magenta). The background supplies the light the glyph cannot cover, and
-the two blend to the source color; the characters survive as a texture that only
-shows at close range.
-
-```
-node src/cli.ts -i clip.mp4 -o out.mp4 --cols 300 --width 1920 --overlay 0.86
-node src/cli.ts -i clip.mp4 -o out.mp4 --cols 300 --width 1920 --ink   # pure ink
-```
-
-`--ink` is the honest halftone: no background image, but then the ramp has to
-reach high coverage or the frame stays dark.
-
-
-
-## Layout knobs
-
-| Flag | Meaning |
+| flag | meaning |
 | --- | --- |
-| `--cols` | characters per row. The single most important number. |
-| `--width` | output width in px |
-| `--height` | output height; derived from the source aspect when omitted |
-| `--line-height` | line box / font size, default 1.0 |
+| `--cols` | characters per row. The one number that matters. |
+| `--width` / `--height` | output size; height follows the source aspect when omitted |
+| `--line-height` | line box / font size, default `1.0` |
 | `--fit` | `contain` (pad), `cover` (crop), `stretch` |
 | `--ramp-name` / `--ramp` | preset or literal ramp, dark → bright |
 | `--threshold` | luminance below this becomes a space |
-| `--gamma` | >1 lifts midtones, <1 crushes them |
+| `--gamma` | `>1` lifts midtones, `<1` crushes them |
 | `--color` | `source` or `solid` |
-| `--tint` | 0 = raw sampled color, 1 = solid `--fg` |
+| `--fg` / `--bg` | text and background colours |
+| `--ink` | glyphs only, no background image |
+| `--paper <#hex>` | real ASCII on a light page |
+| `--overlay <0-1>` | opacity of the frame behind the glyphs |
+| `--fps` `--format` `--crf` | video output: `mp4`, `webm`, `gif` |
+| `--time` | moment to grab for a still |
 | `--text` | print the rows to stdout instead of writing a file |
 
-## Density: keep the cell size constant, not the column count
+## The UI
 
-What matters is the size of one cell in pixels, not how many columns you type.
-A cell below ~3px stops reading as a lattice and starts behaving like fine film
-grain; above ~8px every cell is a visible tile and the whole thing reads as a
-mosaic instead of an image.
+The page is a thin client over the same engine. Every preview is a real render
+fetched as a PNG, so what you see is byte for byte what the export contains — there
+is no second implementation to drift out of sync.
 
-Measured against a 1920x1080 source (sharpness = mean absolute gradient):
+- a live swatch grid: the current frame rendered with every ramp, side by side
+- a size badge that reports the dimensions of the PNG the server actually produced,
+  and turns red if they differ from the ones you asked for
+- `fit` / `100%` zoom, so you can judge the real glyph size instead of a thumbnail
+- drag a video or an image, scrub the timeline, export
 
-| cols at 1920 | cell | glyph | sharpness | look |
-| --- | --- | --- | --- | --- |
-| 150 | 12.8px | 21px | — | bold characters, obviously ASCII |
-| 220 | 8.7px | 14.5px | 4.40 | texture visible, image slightly veiled |
-| **700** | **2.7px** | **4.6px** | **4.36** | **fine grain, reads as the video** |
-| source | — | — | 4.75 | |
+## Sources
 
-So the rule is `cols ≈ width / 2.75`. The UI rescales columns when you change the
-output width, so density survives a resolution change.
-
-Cost: 700 columns is 6.3 rendered frames per second, so a 16s clip at 60fps takes
-about two and a half minutes.
-
-## Animated wallpapers on Linux
-
-`hyprpaper` and `swaybg` only take stills. For motion you need `mpvpaper`:
+Anything ffmpeg decodes:
 
 ```
-mpvpaper -o "no-audio --loop" DP-1 ascii.mp4
+mp4 · webm · mkv · mov · avi · gif · webp
+png · jpg · bmp · tiff · avif · svg
 ```
 
-## Requirements
+A still is a source with one frame: preview and `export png` work, the timeline is
+disabled and video export is refused rather than producing a one-frame clip. An
+animated gif or webp is not a still — it has a duration, so it takes the video path.
 
-Node 23.6 or newer (the source is TypeScript run directly by Node, there is no
-build step) and ffmpeg on `PATH`. Nothing else.
+## Tests
 
-## Notes
+```bash
+node test/check.ts             # 28 invariants: layout, sampling, colour, encode
+node test/coverage.ts          # ink coverage per glyph, per ramp
+node test/fidelity.ts clip.mp4 # per-cell brightness error against the source
+node test/probe-wallpapers.ts  # metadata readback for a folder of sources
+```
 
-- The raster check warns you when a ramp glyph is missing from the chosen font
-  (it would render as a box) or comes from a proportional fallback (it would
-  drift columns). Cheap to check, expensive to discover after 900 frames.
-- Video export keeps the original audio when the source has a track.
-- `@napi-rs/canvas` ships prebuilt binaries, so there is no cairo or pango to
-  install. `ffmpeg` is the only system dependency.
+`test/coverage.ts` produced the table above. `test/fidelity.ts` compares the
+per-cell mean of a render against the per-cell mean of the source, which is what
+"looks washed out" actually means numerically.
+
+## Docs
+
+[MANUAL.md](MANUAL.md) — requirements, recipes, and the measurements behind every
+default, including the gotchas (tmpfs scratch, wallpaper daemons rewriting your
+output, HEIC support depending on your ffmpeg build).
+
+## Credits
+
+The luminance-to-character mapping (luminance via `0.299R + 0.587G + 0.114B`,
+threshold to space, linear index into a ramp) is derived from
+[ascii-studio](https://github.com/vansh-nagar/ascii-studio) by Vansh Nagar, MIT
+licensed. See [NOTICE](NOTICE) for exactly what was taken. Everything else —
+backwards layout solving, per-character colour through a text mask, pixel-space
+sampling, encoder piping, the CLI and the UI — is original.
+
+MIT licensed, see [LICENSE](LICENSE).
